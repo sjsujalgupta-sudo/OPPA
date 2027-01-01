@@ -29,7 +29,7 @@ Instead of disassembling binaries, we probe the harness through an OpenAI-compat
 │   ├── verify_milestone.py    # Automated check for the OpenCode-to-mock wiring
 │   └── test_lab.py            # End-to-end pytest suite
 ├── mini-harness/              # Independent Rust harness (Phase 3)
-├── scripts/run_opencode.ps1   # Reproducible real-OpenCode runner (throwaway HOME/workspace)
+├── scripts/                   # Reproducible runners (OpenCode V2 and Rust harness)
 └── traces/                    # Generated JSONL traces (redacted structural metadata)
 ```
 
@@ -114,6 +114,20 @@ It asserts: **two tool-bearing requests**, the **second request carries the READ
 ## Fidelity metric
 
 Structural comparison uses **wire-observable quantities only** (`probe_lab/trace.py`): tool-bearing request count, roles per request, tool-result error types, retry count and delay, injected faults, side-request count, and disk side effects (e.g. `marker.txt` line count in `cut_after_full_args`). Self-reported harness events (`tool_exec`, `harness_error`) and mock metadata (`truncated_responses`, `tool_calls_emitted`) are kept as **diagnostics**, never as fidelity checks. There is no single agreement percentage.
+
+## Independent Rust harness
+
+`mini-harness/` implements the reconstructed loop in Rust (4 tools, SSE tool-call deltas keyed by `index`, HTTP retry, malformed-JSON error feedback, truncated-stream clean replay, ~2 s 429 backoff). Build and record the same 5 scenarios:
+
+```powershell
+cd mini-harness
+cargo build --release
+cd ..
+.\scripts\run_rust.ps1
+python -m probe_lab.compare_all --output EVALUATION.md
+```
+
+On Windows without MSVC Build Tools, the GNU toolchain works: `rustup toolchain install stable-x86_64-pc-windows-gnu --profile minimal` plus a MinGW `gcc`/`dlltool` on `PATH` (e.g. WinLibs UCRT).
 
 ## Independent implementation, not strict clean-room
 
