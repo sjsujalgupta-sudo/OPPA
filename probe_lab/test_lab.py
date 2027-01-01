@@ -111,6 +111,13 @@ def test_oversized_output_recovery(lab):
     assert metrics["context_trims"] >= 1
 
 
+def test_models_endpoint(lab):
+    client, _ = lab
+    resp = client.get("/v1/models")
+    assert resp.status_code == 200
+    assert resp.json()["data"][0]["id"] == "oppa-mock"
+
+
 def test_structural_comparison(lab):
     _, a, _ = run_scenario(lab, "happy_tool_call")
     _, b, _ = run_scenario(lab, "http_429")

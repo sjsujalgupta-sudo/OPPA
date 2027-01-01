@@ -53,13 +53,32 @@ Available scenarios: `happy_tool_call`, `chained_tool_calls`, `malformed_tool_js
 
 Select a scenario for any harness via header `X-OPPA-Scenario`, query `?scenario=...`, or set it once with `POST /control/reset {"scenario": "...", "run_id": "..."}`. Control endpoints: `/control/status`, `/control/reset`, `/control/event`.
 
-## Phase 0: pinning the target
+## Phase 0: wiring OpenCode V2 to the mock
 
 Before recording real OpenCode traces:
 
 1. Pin an exact OpenCode V2 version in this README and snapshot its published OpenAPI spec (V2 server routes live under `/api/`; confirm the exact spec URL rather than assuming a path).
-2. Run a few throwaway sessions with `OPENCODE_LOG_LEVEL=DEBUG` and inspect `~/.local/share/opencode/log/opencode.log` (`role=server`).
-3. Configure a custom OpenAI-compatible provider pointing at `http://127.0.0.1:8765/v1` and drive scripted scenarios from `cases/scenarios.json`.
+2. Configure a custom OpenAI-compatible provider (per the [V2 providers guide](https://opencode.ai/v2/docs/providers/)) in `opencode.jsonc`, for example:
+
+```jsonc
+{
+  "$schema": "https://opencode.ai/config.json",
+  "model": "oppa/mock",
+  "providers": {
+    "oppa": {
+      "name": "OPPA Mock",
+      "env": ["OPPA_API_KEY"],
+      "package": "@opencode/ai/providers/openai-compatible",
+      "settings": { "baseURL": "http://127.0.0.1:8765/v1" },
+      "headers": { "X-OPPA-Scenario": "happy_tool_call" },
+      "models": { "mock": { "name": "OPPA Mock", "capabilities": { "tools": true } } }
+    }
+  }
+}
+```
+
+   Config changes reload automatically on save (no restart). Change `X-OPPA-Scenario` to switch faults, or use `POST /control/reset {"scenario": "...", "run_id": "..."}` to pin the scenario and trace filename. Set `OPPA_API_KEY=dummy` when launching the OpenCode service if the `env` entry is required.
+3. Run a few throwaway sessions with `OPENCODE_LOG_LEVEL=DEBUG` and inspect `~/.local/share/opencode/log/opencode.log` (`role=server`).
 4. Redact secrets and sensitive prompts before saving or sharing anything.
 
 ## Independent implementation, not strict clean-room

@@ -177,6 +177,14 @@ def stream_events(spec: dict[str, Any], idx: int, scenario: str) -> Iterator[str
     yield "data: [DONE]\n\n"
 
 
+@app.get("/v1/models")
+async def list_models() -> dict[str, Any]:
+    return {
+        "object": "list",
+        "data": [{"id": "oppa-mock", "object": "model", "created": int(time.time()), "owned_by": "oppa"}],
+    }
+
+
 @app.post("/control/reset")
 async def control_reset(payload: dict[str, Any]) -> dict[str, Any]:
     return state.reset(payload.get("scenario", "happy_tool_call"), payload.get("run_id"))

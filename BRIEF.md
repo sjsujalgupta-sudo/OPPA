@@ -4,6 +4,8 @@
 
 **Guiding research question:** *How do agent harnesses fail, and recover, when the model or API misbehaves?* The self-referential "OpenCode studying OpenCode" angle is the hook; failure and recovery is the actual subject matter.
 
+**Context:** solo, personal project (no team, no grading). Therefore: no clean-room team split, no assessment-related disclosure requirements. Aim for a focused, finished artifact (~3–4 weekends) rather than the full 5–7 weekend team scope.
+
 ---
 
 ## 1. Background
@@ -48,10 +50,10 @@ These become testable hypotheses, each verified against logs/API traces and then
 - Full TUI, multi-agent orchestration, MCP, LSP, plugin ecosystem, OAuth, sandboxing via containers, fine-tuning or training models.
 - Reproducing proprietary prompts verbatim or copying OpenCode source code.
 
-**AI assistance policy (set this before starting, especially if graded)**
-- AI assistants, including OpenCode itself, **may** be used to write our probe lab, analysis scripts, documentation, and Rust implementation.
+**AI assistance policy**
+- Solo personal project: AI assistants, including OpenCode itself and Claude, **may** be used freely to write our probe lab, analysis scripts, documentation, and Rust implementation.
 - All code committed to OPPA is authored for this project; no OpenCode (or other) source files are copied verbatim. Our contribution is the experimental design, scenario definitions, measurements, and original implementation.
-- Record actual tool/assistant usage in `EVALUATION.md` so the policy is auditable.
+- No grading/audit disclosure is needed, though noting which assistant helped with which part in `EVALUATION.md` is still nice provenance.
 
 ## 5. What we will build
 
@@ -107,7 +109,13 @@ OPPA/
 - `EVALUATION.md` with tables/charts and a demo: run both harnesses on the same scripted scenario and show the trace diff live.
 - Optional bonus: have `mini-harness` run on the task "analyze OpenCode's harness" — full recursion achieved.
 
-**Rough total:** 5–7 weekends for a small team (phases sum to ~8.5–13.5 working days). If time is tighter, cut to 3–4 weekends by dropping compaction analysis and implementing only 4 fault scenarios; a working happy-path trace is achievable in the first weekend.
+**Timeline:** 5–7 weekends for a full team scope (phases sum to ~8.5–13.5 working days).
+
+### Solo/personal cut-down (~3–4 weekends)
+- **Priority scenarios (4):** `happy_tool_call`, `malformed_tool_json`, `http_429`, `truncated_sse`. These directly answer the research question. Defer `chained_tool_calls`, `unknown_tool`, `http_500` (redundant with 429), and `oversized_output`/compaction. All 8 remain in the repo as a superset.
+- **Rust harness v1:** happy path + HTTP retry + malformed JSON error feedback + truncated-stream recovery. Skip context budgeting/compaction until later.
+- **Milestone order:** (1) one scripted tool call through real OpenCode against the mock → full trace; (2) the 4 priority scenarios through OpenCode; (3) Rust harness passing the same 4; (4) `EVALUATION.md` structural diff.
+- **AI assistance:** free to use OpenCode/Claude for coding and analysis since this is personal; still write our own code rather than copying OpenCode source files verbatim.
 
 ## 7. Why this is tractable ("not too complex")
 
@@ -138,8 +146,8 @@ Once the pipeline works on OpenCode, point the same `probe-lab` at a popular pro
 | Risk | Mitigation |
 |---|---|
 | OpenCode's API/provider config changes between versions | Pin the exact version in `README.md` and snapshot the OpenAPI spec in the repo. |
-| Scope exceeds available time (course deadline) | Agree team size and grading rules up front; cut compaction analysis and reduce fault scenarios to 4 before cutting the mock lab. |
-| "Clean-room" claim challenged by a grader | Call it an *independent reimplementation*, document the AI-assistance policy, or split source-reading and writing into separate teams/sessions. |
+| Scope exceeds available time | Use the solo cut-down above: 4 priority fault scenarios, skip compaction, keep the mock lab intact. |
+| Terminology nit ("clean-room") | This is an *independent reimplementation*; no team split is needed for a personal project. |
 | Provider SDK streaming details differ | Implement against one concrete API (OpenAI-compatible) first; document divergences. |
 | Scope creep into TUI / multi-agent / MCP | Explicitly out of scope for v1; add as stretch goals only after Phase 4. |
 | Trace data leaks API keys or private code | Automated redaction step in `probe-lab` before any trace is saved or shared. |
