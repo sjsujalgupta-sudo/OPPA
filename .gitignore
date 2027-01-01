@@ -1,0 +1,9 @@
+__pycache__/
+*.py[cod]
+.pytest_cache/
+mini-harness/target/
+traces/*.jsonl
+!traces/baseline_*.jsonl
+*.png
+!traces/baseline_chart.png
+.env
