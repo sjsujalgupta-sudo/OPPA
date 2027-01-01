@@ -107,9 +107,11 @@ pub async fn call_llm(
             .and_then(|v| v.to_str().ok())
             .and_then(|v| v.parse::<f64>().ok())
             .unwrap_or(0.0);
+        // OpenCode 2.7.0 retries after ~2s even when Retry-After: 0 (observed 1.971s).
+        // Our reconstruction adopts the same floor so traces are comparable.
         return Err(ClientError::HttpStatus {
             status: status.as_u16(),
-            retry_after: retry_after.min(1.0),
+            retry_after: retry_after.max(2.0),
         });
     }
     let response = response.error_for_status().context("completion request failed")?;

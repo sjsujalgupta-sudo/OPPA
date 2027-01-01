@@ -101,8 +101,8 @@ def main() -> None:
         "",
         "- **Side requests:** OpenCode emits a tool-less title-generation request; our harnesses do not. Excluded from the scripted step counter, counted separately in `side_requests`.",
         "- **System prompt & roles:** OpenCode prepends a `system` message; our harnesses start with `user`. `roles_per_request` therefore differs in shape.",
-        "- **Truncated-stream recovery:** OpenCode replays a clean `system` + `user` request; our harnesses append a `\"Previous response was truncated; please retry.\"` user message. Both avoid double-execution.",
-        "- **429 backoff:** OpenCode waits ~2 s even for `Retry-After: 0`; our harnesses currently wait `min(Retry-After, 1.0)` = 0 s. Candidate fix for the Rust harness.",
+        "- **Truncated-stream recovery:** OpenCode replays a clean `system` + `user` request. `reference-py` appends a `\"Previous response was truncated; please retry.\"` user message; the Rust harness replays its clean message vector unchanged (evidence-based reconstruction). Both avoid double-execution.",
+        "- **429 backoff:** OpenCode waits ~2 s even for `Retry-After: 0`. `reference-py` waits `min(Retry-After, 1.0)` = 0 s; the Rust harness uses a `max(2.0)` s floor to match the observed behavior.",
         "",
     ]
     args.output.write_text("\n".join(lines), encoding="utf-8")

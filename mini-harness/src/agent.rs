@@ -87,10 +87,9 @@ pub async fn run(opts: &Options, trace: &TraceWriter) -> Result<String> {
                 "kind": "truncated_stream",
                 "detail": "no finish_reason or [DONE]"
             }))?;
-            messages.push(json!({
-                "role": "user",
-                "content": "Previous response was truncated; please retry."
-            }));
+            // OpenCode 2.7.0 replays a clean system+user request instead of
+            // appending a retry message, and does not execute the partial call.
+            // Replay our (clean) message vector unchanged for wire comparability.
             index += 1;
             continue;
         }

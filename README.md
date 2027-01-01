@@ -29,6 +29,7 @@ Instead of disassembling binaries, we probe the harness through an OpenAI-compat
 │   ├── verify_milestone.py    # Automated check for the OpenCode-to-mock wiring
 │   └── test_lab.py            # End-to-end pytest suite
 ├── mini-harness/              # Independent Rust harness (Phase 3)
+├── scripts/run_opencode.ps1   # Reproducible real-OpenCode runner (throwaway HOME/workspace)
 └── traces/                    # Generated JSONL traces (redacted structural metadata)
 ```
 
@@ -93,8 +94,9 @@ Do **not** put `X-OPPA-Scenario` in the provider headers: a header would overrid
 Run OpenCode with `--standalone`, a throwaway `HOME` and a disposable workspace containing `README.md`:
 
 ```powershell
-$env:OPPA_API_KEY = "dummy"
-& "$env:TEMP\oppa-v2-cli\node_modules\@opencode\cli-windows-x64\bin\opencode.exe" run --standalone --format json "Read README.md and summarize it."
+# One command: prepares throwaway HOME/workspace, calls /control/reset, runs OpenCode,
+# and saves its --format json output to traces/<run_id>.stdout.jsonl
+.\scripts\run_opencode.ps1 -Scenario happy_tool_call -RunId oc_happy_1
 ```
 
 Set `OPENCODE_LOG_LEVEL=DEBUG` and inspect the throwaway `HOME`'s logs (`role=server`) if a run misbehaves. Use `--auto` only for scenarios that need it, in a disposable directory. Redact secrets and sensitive prompts before saving or sharing anything.

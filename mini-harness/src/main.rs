@@ -68,7 +68,10 @@ async fn main() -> Result<()> {
         .error_for_status()?
         .json()
         .await?;
-    anyhow::ensure!(reset["run_id"] == run_id, "mock reset returned unexpected run_id");
+    anyhow::ensure!(
+        reset["run_id"].as_str() == Some(run_id.as_str()),
+        "mock reset returned unexpected run_id"
+    );
 
     // /control/reset already emits run_start into this trace.
     let trace_path = traces_dir.join(format!("{}.jsonl", run_id));
