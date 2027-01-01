@@ -1,6 +1,8 @@
 use serde_json::{json, Value};
 use std::path::{Path, PathBuf};
-use std::process::Command;
+use std::time::Duration;
+use tokio::process::Command;
+use tokio::time::timeout;
 
 pub fn schemas() -> Vec<Value> {
     vec![
@@ -39,14 +41,18 @@ fn safe_path(root: &Path, rel: &str) -> Result<PathBuf, String> {
 }
 
 fn truncate(s: String) -> String {
-    if s.len() > 20_000 {
-        s[..20_000].to_string()
-    } else {
-        s
+    const MAX_BYTES: usize = 20_000;
+    if s.len() <= MAX_BYTES {
+        return s;
     }
+    let mut end = MAX_BYTES;
+    while !s.is_char_boundary(end) {
+        end -= 1;
+    }
+    s[..end].to_string()
 }
 
-pub fn execute(name: &str, args: &Value, root: &Path) -> Result<String, String> {
+pub async fn execute(name: &str, args: &Value, root: &Path) -> Result<String, String> {
     match name {
         "read_file" => {
             let rel = args.get("path").and_then(Value::as_str).ok_or("missing path")?;
@@ -82,16 +88,18 @@ pub fn execute(name: &str, args: &Value, root: &Path) -> Result<String, String> 
             let command = args.get("command").and_then(Value::as_str).ok_or("missing command")?;
             // v1 relies on OS-level isolation; containers are out of scope.
             #[cfg(windows)]
-            let output = Command::new("cmd")
+            let future = Command::new("cmd")
                 .args(["/C", command])
                 .current_dir(root)
-                .output()
-                .map_err(|e| e.to_string())?;
+                .output();
             #[cfg(not(windows))]
-            let output = Command::new("sh")
+            let future = Command::new("sh")
                 .args(["-c", command])
                 .current_dir(root)
-                .output()
+                .output();
+            let output = timeout(Duration::from_secs(10), future)
+                .await
+                .map_err(|_| "command timed out after 10s".to_string())?
                 .map_err(|e| e.to_string())?;
             let mut text = String::from_utf8_lossy(&output.stdout).to_string();
             text.push_str(&String::from_utf8_lossy(&output.stderr));

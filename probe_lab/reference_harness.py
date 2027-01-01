@@ -147,9 +147,10 @@ def run(args: argparse.Namespace, client: httpx.Client | None = None) -> tuple[P
     client = client or httpx.Client(base_url=args.base_url, timeout=30.0)
     try:
         status = client.get("/control/status").json()
-        run_id = args.run_id or status["run_id"]
-        if args.run_id and args.run_id != status["run_id"]:
-            client.post("/control/reset", json={"scenario": args.scenario, "run_id": args.run_id})
+        run_id = args.run_id or f"py_{status['run_id']}"
+        client.post("/control/reset", json={
+            "scenario": args.scenario, "run_id": run_id, "profile": "oppa",
+        })
         writer = TraceWriter(TRACES_DIR / f"{run_id}.jsonl")
 
         messages: list[dict[str, Any]] = [{"role": "user", "content": args.prompt}]
@@ -163,7 +164,7 @@ def run(args: argparse.Namespace, client: httpx.Client | None = None) -> tuple[P
                 "tools": TOOL_SCHEMAS,
                 "stream": True,
             }
-            headers = {"X-OPPA-Scenario": args.scenario, "Authorization": "Bearer mock-key"}
+            headers = {"Authorization": "Bearer mock-key"}
 
             response = None
             for attempt in range(args.max_retries + 1):

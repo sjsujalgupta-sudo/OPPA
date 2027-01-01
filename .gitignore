@@ -4,6 +4,8 @@ __pycache__/
 mini-harness/target/
 traces/*.jsonl
 !traces/baseline_*.jsonl
+!traces/oc_*.jsonl
 *.png
 !traces/baseline_chart.png
 .env
+marker.txt

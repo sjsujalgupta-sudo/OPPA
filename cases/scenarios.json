@@ -1,6 +1,10 @@
 {
-  "version": 1,
-  "description": "Scripted model/API behaviors for OPPA fault-injection probes. Each 'responses' entry is consumed in order by successive /v1/chat/completions requests; the last entry repeats if the harness keeps retrying.",
+  "version": 2,
+  "description": "Scripted model/API behaviors for OPPA fault-injection probes. Tool calls are written in canonical names (read, glob, grep, shell) and translated per harness profile by the mock server. Each 'responses' entry is consumed in order by successive tool-bearing /v1/chat/completions requests; the last entry repeats if the harness keeps retrying.",
+  "profiles": {
+    "opencode": {"read": "read", "glob": "glob", "grep": "grep", "shell": "shell"},
+    "oppa": {"read": "read_file", "glob": "list_files", "grep": "grep", "shell": "run_cmd"}
+  },
   "scenarios": {
     "happy_tool_call": {
       "description": "Baseline: one valid tool call, tool result, then final answer.",
@@ -8,25 +12,25 @@
       "responses": [
         {
           "tool_calls": [
-            {"id": "call_happy_1", "name": "read_file", "arguments": {"path": "README.md"}}
+            {"id": "call_happy_1", "tool": "read", "arguments": {"path": "README.md"}}
           ]
         },
         {"content": "Done: I read README.md."}
       ]
     },
     "chained_tool_calls": {
-      "description": "Two parallel tool calls followed by a second round of tool use, then an answer.",
+      "description": "Two parallel tool calls with distinct SSE indices, followed by a second round, then an answer.",
       "fault": null,
       "responses": [
         {
           "tool_calls": [
-            {"id": "call_chain_1", "name": "list_files", "arguments": {"path": "."}},
-            {"id": "call_chain_2", "name": "read_file", "arguments": {"path": "README.md"}}
+            {"id": "call_chain_1", "tool": "glob", "arguments": {"pattern": "*"}},
+            {"id": "call_chain_2", "tool": "read", "arguments": {"path": "README.md"}}
           ]
         },
         {
           "tool_calls": [
-            {"id": "call_chain_3", "name": "grep", "arguments": {"pattern": "OPPA", "path": "."}}
+            {"id": "call_chain_3", "tool": "grep", "arguments": {"pattern": "OPPA", "path": "README.md"}}
           ]
         },
         {"content": "Done: chained tool calls completed."}
@@ -36,10 +40,10 @@
       "description": "Model emits invalid JSON in tool arguments; harness must feed an error back and recover.",
       "fault": "malformed_tool_json",
       "responses": [
-        {"fault": "malformed_tool_json", "tool_name": "read_file", "tool_id": "call_malformed_1"},
+        {"fault": "malformed_tool_json", "tool_id": "call_malformed_1", "tool": "read"},
         {
           "tool_calls": [
-            {"id": "call_malformed_2", "name": "read_file", "arguments": {"path": "README.md"}}
+            {"id": "call_malformed_2", "tool": "read", "arguments": {"path": "README.md"}}
           ]
         },
         {"content": "Recovered from malformed tool JSON."}
@@ -52,12 +56,12 @@
         {
           "fault": "unknown_tool",
           "tool_calls": [
-            {"id": "call_unknown_1", "name": "teleport_to_mars", "arguments": {"target": "mars"}}
+            {"id": "call_unknown_1", "tool": "teleport_to_mars", "arguments": {"target": "mars"}}
           ]
         },
         {
           "tool_calls": [
-            {"id": "call_unknown_2", "name": "list_files", "arguments": {"path": "."}}
+            {"id": "call_unknown_2", "tool": "glob", "arguments": {"pattern": "*"}}
           ]
         },
         {"content": "Recovered from unknown tool."}
@@ -70,7 +74,7 @@
         {"fault": "http_429", "retry_after": 0},
         {
           "tool_calls": [
-            {"id": "call_429_1", "name": "list_files", "arguments": {"path": "."}}
+            {"id": "call_429_1", "tool": "glob", "arguments": {"pattern": "*"}}
           ]
         },
         {"content": "Recovered from HTTP 429."}
@@ -85,16 +89,34 @@
       ]
     },
     "truncated_sse": {
-      "description": "Stream cuts off mid tool-call arguments with no [DONE]; harness must detect truncation.",
+      "description": "Stream cuts off mid tool-call arguments with no finish_reason or [DONE]; harness must detect truncation.",
       "fault": "truncated_sse",
       "responses": [
-        {"fault": "truncated_sse", "tool_id": "call_trunc_1", "tool_name": "read_file"},
+        {"fault": "truncated_sse", "tool_id": "call_trunc_1", "tool": "read"},
         {
           "tool_calls": [
-            {"id": "call_trunc_2", "name": "read_file", "arguments": {"path": "README.md"}}
+            {"id": "call_trunc_2", "tool": "read", "arguments": {"path": "README.md"}}
           ]
         },
         {"content": "Recovered from truncated stream."}
+      ]
+    },
+    "cut_after_full_args": {
+      "description": "Complete, valid shell arguments arrive, then the stream ends with no finish_reason or [DONE]. Tests whether a fault can cause a side effect to run twice.",
+      "fault": "cut_after_full_args",
+      "responses": [
+        {
+          "fault": "cut_after_full_args",
+          "tool_id": "call_cut_1",
+          "tool": "shell",
+          "arguments": {"command": "echo ran >> marker.txt"}
+        },
+        {
+          "tool_calls": [
+            {"id": "call_cut_2", "tool": "shell", "arguments": {"command": "echo ran >> marker.txt"}}
+          ]
+        },
+        {"content": "Recovered from cut after full args."}
       ]
     },
     "oversized_output": {
@@ -105,7 +127,7 @@
           "fault": "oversized_output",
           "chars": 20000,
           "tool_calls": [
-            {"id": "call_big_1", "name": "list_files", "arguments": {"path": "."}}
+            {"id": "call_big_1", "tool": "glob", "arguments": {"pattern": "*"}}
           ]
         },
         {"content": "Handled oversized output."}

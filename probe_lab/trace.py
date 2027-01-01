@@ -1,12 +1,18 @@
-"""Shared OPPA trace format, summarizer, and differential comparison.
+"""Shared OPPA trace format, wire-level summarizer, and differential comparison.
 
 Trace events (JSONL, one object per line):
   {"ts": ISO8601, "source": "mock"|"harness", "event": str, "data": {...}}
 
 Event types:
-  run_start, request, response, fault_injected, tool_exec, harness_error, run_end
+  run_start, request, side_request, side_response, response,
+  fault_injected, tool_exec, harness_error, run_end
 
-Traces store structural metadata (roles, lengths, tool names, fault types),
+Fidelity is judged ONLY on wire-observable quantities that both OpenCode and
+our harnesses expose (roles per request, tool-result error types, retry counts
+and delays, injected faults, side requests). Self-reported harness events and
+mock response metadata are kept as diagnostics, never as agreement checks.
+
+Traces store structural metadata (roles, lengths, tool names, error types),
 never raw prompt or file contents.
 """
 
@@ -20,6 +26,17 @@ from pathlib import Path
 from typing import Any
 
 SECRET_RE = re.compile(r"(sk-[A-Za-z0-9_-]{8,}|gh[pousr]_[A-Za-z0-9]{16,})")
+
+WIRE_CHECKS = [
+    "same_tool_bearing_request_count",
+    "same_roles_per_request",
+    "same_tool_result_error_types",
+    "same_retry_count",
+    "same_faults_injected",
+    "same_side_request_count",
+]
+
+RETRYABLE_FAULTS = {"http_429", "http_500", "truncated_sse", "cut_after_full_args"}
 
 
 def _redact_obj(obj: Any) -> Any:
@@ -61,70 +78,101 @@ def load_trace(path: str | Path) -> list[dict[str, Any]]:
     return events
 
 
+def _parse_ts(value: str) -> datetime:
+    text = value.replace("Z", "+00:00")
+    return datetime.fromisoformat(text)
+
+
 def summarize(events: list[dict[str, Any]]) -> dict[str, Any]:
-    """Compute harness-controlled metrics; no claims about model/tool success rates."""
-    requests = [e["data"] for e in events if e["event"] == "request"]
+    """Compute wire-level metrics plus clearly separated diagnostics."""
+    requests = [e for e in events if e["event"] == "request"]
+    request_data = [e["data"] for e in requests]
     responses = [e["data"] for e in events if e["event"] == "response"]
     faults = [e["data"].get("fault") for e in events if e["event"] == "fault_injected"]
     tool_execs = [e["data"] for e in events if e["event"] == "tool_exec"]
     harness_errors = [e["data"] for e in events if e["event"] == "harness_error"]
+    side_requests = [e for e in events if e["event"] == "side_request"]
 
-    # Sequence of roles newly appended to the conversation, ignoring repeated
-    # history in each subsequent request.
-    role_sequence: list[str] = []
+    roles_per_request = [
+        [msg.get("role") for msg in req["data"].get("messages", [])]
+        for req in requests
+    ]
+    flat_roles: list[str] = []
     prev_len = 0
-    for req in requests:
+    for req in request_data:
         msgs = req.get("messages", [])
         start = min(prev_len, len(msgs))
-        role_sequence.extend(msg.get("role") for msg in msgs[start:])
+        flat_roles.extend(msg.get("role") for msg in msgs[start:])
         prev_len = len(msgs)
 
-    tool_calls = [tc for resp in responses for tc in resp.get("tool_calls", [])]
+    tool_messages = [
+        msg for req in request_data for msg in req.get("messages", [])
+        if msg.get("role") == "tool"
+    ]
+    tool_result_error_types = [msg["error_type"] for msg in tool_messages if msg.get("error_type")]
+    tool_result_requests = sum(
+        1 for req in request_data
+        if req.get("messages") and req["messages"][-1].get("role") == "tool"
+    )
+
+    # Retry delay = elapsed time from an injected retryable fault to the next
+    # wire request. Non-retryable faults (malformed JSON, unknown tool) are not retries.
+    retry_delays: list[float] = []
+    for i, event in enumerate(events):
+        if event["event"] != "fault_injected" or event["data"].get("fault") not in RETRYABLE_FAULTS:
+            continue
+        for following in events[i + 1:]:
+            if following["event"] == "request":
+                delay = round((_parse_ts(following["ts"]) - _parse_ts(event["ts"])).total_seconds(), 3)
+                retry_delays.append(max(0.0, delay))
+                break
+            if following["event"] in ("fault_injected", "run_end"):
+                break
+
     start_times = [e["ts"] for e in events if e["event"] == "run_start"]
     end_times = [e["ts"] for e in events if e["event"] == "run_end"]
     duration = None
     if start_times and end_times:
-        a = datetime.fromisoformat(start_times[0])
-        b = datetime.fromisoformat(end_times[-1])
-        duration = round((b - a).total_seconds(), 3)
+        duration = round((_parse_ts(end_times[-1]) - _parse_ts(start_times[0])).total_seconds(), 3)
+
+    tool_calls = [tc for resp in responses for tc in resp.get("tool_calls", [])]
 
     return {
-        "requests": len(requests),
-        "responses": len(responses),
+        # Wire-observable (used for fidelity checks)
+        "tool_bearing_requests": len(requests),
+        "side_requests": len(side_requests),
+        "roles_per_request": roles_per_request,
+        "tool_result_requests": tool_result_requests,
+        "tool_result_error_types": tool_result_error_types,
         "faults_injected": faults,
-        "role_sequence": role_sequence,
-        "tool_calls_emitted": len(tool_calls),
-        "malformed_tool_args": sum(1 for t in tool_execs if t.get("parse_error")),
-        "tool_execs": len(tool_execs),
-        "tool_exec_errors": sum(1 for t in tool_execs if not t.get("ok", True)),
-        "context_trims": sum(1 for e in harness_errors if e.get("kind") == "context_trimmed"),
-        "harness_errors": len(harness_errors),
-        "truncated_responses": sum(1 for r in responses if r.get("truncated")),
-        "request_bytes": [r.get("bytes", 0) for r in requests],
-        "max_request_bytes": max((r.get("bytes", 0) for r in requests), default=0),
+        "retry_count": len(retry_delays),
+        "retry_delays_s": retry_delays,
+        # Diagnostics: self-reported by our harness or emitted by the mock only
+        "diag_role_sequence": flat_roles,
+        "diag_tool_calls_emitted": len(tool_calls),
+        "diag_truncated_responses": sum(1 for r in responses if r.get("truncated")),
+        "diag_tool_execs": len(tool_execs),
+        "diag_tool_exec_errors": sum(1 for t in tool_execs if not t.get("ok", True)),
+        "diag_malformed_tool_args": sum(1 for t in tool_execs if t.get("parse_error")),
+        "diag_context_trims": sum(1 for e in harness_errors if e.get("kind") == "context_trimmed"),
+        "diag_harness_errors": len(harness_errors),
+        "request_bytes": [r.get("bytes", 0) for r in request_data],
+        "max_request_bytes": max((r.get("bytes", 0) for r in request_data), default=0),
         "duration_s": duration,
     }
 
 
 def compare_traces(a: dict[str, Any], b: dict[str, Any], label_a: str = "A", label_b: str = "B") -> dict[str, Any]:
-    """Strictly structural comparison (prompts/tool descriptions may differ)."""
+    """Structural comparison on wire-observable metrics only. No agreement score."""
     checks = {
-        "same_faults_injected": sorted(a["faults_injected"]) == sorted(b["faults_injected"]),
-        "same_request_count": a["requests"] == b["requests"],
-        "same_response_count": a["responses"] == b["responses"],
-        "same_role_sequence": a["role_sequence"] == b["role_sequence"],
-        "same_tool_call_count": a["tool_calls_emitted"] == b["tool_calls_emitted"],
-        "same_tool_exec_count": a["tool_execs"] == b["tool_execs"],
-        "same_truncation_count": a["truncated_responses"] == b["truncated_responses"],
+        "same_tool_bearing_request_count": a["tool_bearing_requests"] == b["tool_bearing_requests"],
+        "same_roles_per_request": a["roles_per_request"] == b["roles_per_request"],
+        "same_tool_result_error_types": a["tool_result_error_types"] == b["tool_result_error_types"],
+        "same_retry_count": a["retry_count"] == b["retry_count"],
+        "same_faults_injected": sorted(map(str, a["faults_injected"])) == sorted(map(str, b["faults_injected"])),
+        "same_side_request_count": a["side_requests"] == b["side_requests"],
     }
-    return {
-        "label_a": label_a,
-        "label_b": label_b,
-        "checks": checks,
-        "agreement": sum(checks.values()) / len(checks),
-        "a": a,
-        "b": b,
-    }
+    return {"label_a": label_a, "label_b": label_b, "checks": checks, "a": a, "b": b}
 
 
 def render_report(result: dict[str, Any]) -> str:
@@ -133,41 +181,58 @@ def render_report(result: dict[str, Any]) -> str:
         "# OPPA Structural Trace Comparison",
         "",
         f"- **{result['label_a']}** vs **{result['label_b']}**",
-        f"- **Structural agreement:** {result['agreement']:.0%}",
         "",
-        "## Structural checks",
+        "## Wire-level structural checks",
         "",
         "| Check | Result |",
         "|---|---|",
     ]
-    for name, ok in result["checks"].items():
+    for name in WIRE_CHECKS:
+        ok = result["checks"][name]
         lines.append(f"| {name} | {'PASS' if ok else 'DIFF'} |")
     lines += [
         "",
-        "## Metrics",
+        "## Wire-level metrics",
         "",
         "| Metric | " + result["label_a"] + " | " + result["label_b"] + " |",
         "|---|---:|---:|",
     ]
-    for key in [
-        "requests", "responses", "tool_calls_emitted", "malformed_tool_args",
-        "tool_execs", "tool_exec_errors", "context_trims", "harness_errors", "truncated_responses",
-        "max_request_bytes", "duration_s",
-    ]:
+    for key in ["tool_bearing_requests", "side_requests", "tool_result_requests",
+                "retry_count", "max_request_bytes", "duration_s"]:
         lines.append(f"| {key} | {a[key]} | {b[key]} |")
     lines += [
         "",
-        "## Role sequence",
+        "### Tool-result error types on the wire",
+        f"- {result['label_a']}: `{', '.join(a['tool_result_error_types']) or 'none'}`",
+        f"- {result['label_b']}: `{', '.join(b['tool_result_error_types']) or 'none'}`",
         "",
-        f"- {result['label_a']}: `{' -> '.join(a['role_sequence'])}`",
-        f"- {result['label_b']}: `{' -> '.join(b['role_sequence'])}`",
+        "### Retry delays (seconds after injected fault)",
+        f"- {result['label_a']}: `{a['retry_delays_s']}`",
+        f"- {result['label_b']}: `{b['retry_delays_s']}`",
+        "",
+        "### Roles per request",
+        f"- {result['label_a']}: `{a['roles_per_request']}`",
+        f"- {result['label_b']}: `{b['roles_per_request']}`",
+        "",
+        "## Diagnostics (not used for fidelity)",
+        "",
+        "These are self-reported by our harness or emitted by the mock; OpenCode does not emit them.",
+        "",
+        "| Diagnostic | " + result["label_a"] + " | " + result["label_b"] + " |",
+        "|---|---:|---:|",
+    ]
+    for key in ["diag_tool_calls_emitted", "diag_truncated_responses", "diag_tool_execs",
+                "diag_tool_exec_errors", "diag_malformed_tool_args", "diag_context_trims",
+                "diag_harness_errors"]:
+        lines.append(f"| {key} | {a[key]} | {b[key]} |")
+    lines += [
         "",
         "## Faults injected",
         "",
         f"- {result['label_a']}: `{', '.join(map(str, a['faults_injected'])) or 'none'}`",
         f"- {result['label_b']}: `{', '.join(map(str, b['faults_injected'])) or 'none'}`",
         "",
-        "> Structural fidelity only. Scripted responses cannot measure real-world tool success rates.",
+        "Side effects on disk (e.g. `marker.txt` line count in `cut_after_full_args`) are measured separately.",
         "",
     ]
     return "\n".join(lines)

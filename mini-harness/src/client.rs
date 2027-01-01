@@ -1,4 +1,4 @@
-use anyhow::{Context, Result};
+use anyhow::Context;
 use futures_util::StreamExt;
 use reqwest::Client;
 use serde_json::Value;
@@ -84,13 +84,11 @@ pub fn parse_sse(body: &str) -> Reply {
 pub async fn call_llm(
     client: &Client,
     base_url: &str,
-    scenario: &str,
     payload: &Value,
 ) -> std::result::Result<Reply, ClientError> {
     let url = format!("{}/v1/chat/completions", base_url.trim_end_matches('/'));
     let response = client
         .post(&url)
-        .header("X-OPPA-Scenario", scenario)
         .header("Authorization", "Bearer mock-key")
         .json(payload)
         .send()

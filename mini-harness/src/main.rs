@@ -55,23 +55,24 @@ async fn main() -> Result<()> {
         .json()
         .await?;
     let status_run = status["run_id"].as_str().unwrap_or("").to_string();
-    let run_id = args.run_id.unwrap_or(status_run.clone());
-    if run_id != status_run {
-        http.post(format!("{}/control/reset", base))
-            .json(&json!({"scenario": args.scenario, "run_id": run_id}))
-            .send()
-            .await?;
-    }
-
-    let trace_path = traces_dir.join(format!("{}.jsonl", run_id));
-    let needs_start = !trace_path.exists();
-    let trace = TraceWriter::new(&trace_path)?;
-    if needs_start {
-        trace.emit("mock", "run_start", json!({
+    let run_id = args.run_id.unwrap_or_else(|| format!("rs_{}", status_run));
+    let reset: serde_json::Value = http
+        .post(format!("{}/control/reset", base))
+        .json(&json!({
+            "scenario": args.scenario,
             "run_id": run_id,
-            "scenario": args.scenario
-        }))?;
-    }
+            "profile": "oppa"
+        }))
+        .send()
+        .await?
+        .error_for_status()?
+        .json()
+        .await?;
+    anyhow::ensure!(reset["run_id"] == run_id, "mock reset returned unexpected run_id");
+
+    // /control/reset already emits run_start into this trace.
+    let trace_path = traces_dir.join(format!("{}.jsonl", run_id));
+    let trace = TraceWriter::new(&trace_path)?;
 
     let opts = Options {
         base_url: base.to_string(),

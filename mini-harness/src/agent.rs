@@ -54,7 +54,7 @@ pub async fn run(opts: &Options, trace: &TraceWriter) -> Result<String> {
 
         let mut reply: Option<Reply> = None;
         for attempt in 0..=opts.max_retries {
-            match call_llm(&client, &opts.base_url, &opts.scenario, &payload).await {
+            match call_llm(&client, &opts.base_url, &payload).await {
                 Ok(parsed) => {
                     reply = Some(parsed);
                     break;
@@ -129,7 +129,7 @@ pub async fn run(opts: &Options, trace: &TraceWriter) -> Result<String> {
                     }))?;
                     format!("Error: malformed tool arguments JSON: {}", err)
                 }
-                Ok(args) => match tools::execute(&tc.name, &args, &opts.root) {
+                Ok(args) => match tools::execute(&tc.name, &args, &opts.root).await {
                     Ok(text) => {
                         trace.emit("harness", "tool_exec", json!({
                             "request_index": index,
