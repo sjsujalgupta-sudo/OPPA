@@ -5,6 +5,7 @@ mini-harness/target/
 traces/*.jsonl
 !traces/baseline_*.jsonl
 !traces/oc_*.jsonl
+!traces/rs_*.jsonl
 *.png
 !traces/baseline_chart.png
 .env
