@@ -54,6 +54,7 @@ $cfg = @'
 $cfg | Set-Content -Encoding utf8 (Join-Path $Workspace 'opencode.jsonc')
 $cfg | Set-Content -Encoding utf8 (Join-Path $HomeDir '.config\opencode\opencode.jsonc')
 
+Remove-Item (Join-Path $repoRoot "traces\$RunId.jsonl") -ErrorAction SilentlyContinue
 $body = @{ scenario = $Scenario; run_id = $RunId; profile = $Profile } | ConvertTo-Json -Compress
 $reset = Invoke-RestMethod -Method Post -Uri "$BaseUrl/control/reset" -Body $body -ContentType 'application/json'
 Write-Output "reset: scenario=$($reset.active_scenario) profile=$($reset.active_profile) run_id=$($reset.run_id)"

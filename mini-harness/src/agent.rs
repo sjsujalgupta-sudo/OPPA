@@ -88,8 +88,9 @@ pub async fn run(opts: &Options, trace: &TraceWriter) -> Result<String> {
                 "detail": "no finish_reason or [DONE]"
             }))?;
             // OpenCode 2.7.0 replays a clean system+user request instead of
-            // appending a retry message, and does not execute the partial call.
-            // Replay our (clean) message vector unchanged for wire comparability.
+            // appending a retry message, does not execute the partial call,
+            // and waits ~2s before retrying. Reconstruct all three behaviors.
+            tokio::time::sleep(Duration::from_secs(2)).await;
             index += 1;
             continue;
         }

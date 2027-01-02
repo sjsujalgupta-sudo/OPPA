@@ -96,13 +96,15 @@ def main() -> None:
         "`shell {\"command\": \"echo ran >> marker.txt\"}` arrives complete, then the stream is cut without `finish_reason` or `[DONE]`.",
         "- OpenCode 2.7.0: `marker.txt` = 1 line (cut-off call not executed; retry ran once).",
         "- reference-py: `marker.txt` = 1 line (verified by `test_cut_after_full_args_disk_side_effect`).",
+        "- Rust mini-harness: `marker.txt` = 1 line (`scripts/run_rust.ps1`).",
         "",
         "## Known structural divergences (intentional / open)",
         "",
         "- **Side requests:** OpenCode emits a tool-less title-generation request; our harnesses do not. Excluded from the scripted step counter, counted separately in `side_requests`.",
         "- **System prompt & roles:** OpenCode prepends a `system` message; our harnesses start with `user`. `roles_per_request` therefore differs in shape.",
         "- **Truncated-stream recovery:** OpenCode replays a clean `system` + `user` request. `reference-py` appends a `\"Previous response was truncated; please retry.\"` user message; the Rust harness replays its clean message vector unchanged (evidence-based reconstruction). Both avoid double-execution.",
-        "- **429 backoff:** OpenCode waits ~2 s even for `Retry-After: 0`. `reference-py` waits `min(Retry-After, 1.0)` = 0 s; the Rust harness uses a `max(2.0)` s floor to match the observed behavior.",
+        "- **Retry backoff:** OpenCode waits ~2 s even for `Retry-After: 0`, and ~2 s before retrying a truncated stream. `reference-py` waits `min(Retry-After, 1.0)` ≈ 0 s and retries truncated streams immediately; the Rust harness uses a 2 s floor/backoff for both to match the observed behavior (measured ~2.01 s vs OpenCode's 1.89–2.08 s).",
+        "- **Tool-result error wording:** OpenCode returns `tool.input-json` with an input excerpt; our harnesses return `Error: malformed tool arguments JSON: ...`. Both feed the error back as a `tool` message; the exact wording differs.",
         "",
     ]
     args.output.write_text("\n".join(lines), encoding="utf-8")

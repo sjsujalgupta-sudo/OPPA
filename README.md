@@ -4,13 +4,13 @@
 
 OPPA is a solo personal research project that reverse engineers an LLM agent harness's *behavior* (starting with OpenCode V2), using a deterministic fault-injection mock LLM server, and then builds an independent Rust harness to test the reconstructed model of that behavior. See [BRIEF.md](BRIEF.md) for the full project brief, scope, timeline, and ethics notes.
 
-> **Status:** Phase 1 Python probe lab implemented (16/16 end-to-end tests pass). First milestone passed: `happy_tool_call` through real `@opencode/cli@2.7.0`, plus recorded traces for all 4 priority scenarios and `cut_after_full_args` ([EVALUATION.md](EVALUATION.md)). `mini-harness` compiled in an external Rust toolchain check; Claude's review fixes have since been applied and await recompile. See [ARCHITECTURE.md](ARCHITECTURE.md) for observed OpenCode 2.7.0 behavior.
+> **Status:** Phases 1–4 complete for the solo scope. Python probe lab: 16/16 tests pass. Real `@opencode/cli@2.7.0` traces recorded for all 5 scenarios (first milestone PASS). Independent Rust `mini-harness` compiles cleanly with zero warnings and passes the same 5 scenarios; differential results in [EVALUATION.md](EVALUATION.md), behavioral reconstruction in [ARCHITECTURE.md](ARCHITECTURE.md). Next: the recursive self-hosting milestone (see below).
 
 ## Idea in one paragraph
 
 Instead of disassembling binaries, we probe the harness through an OpenAI-compatible mock LLM server whose responses are fully scripted. We inject faults (malformed tool JSON, unknown tools, HTTP 429/500, truncated streams, oversized outputs) and record structural traces of how the harness reacts and recovers. Those traces give us an evidence-backed architectural reconstruction, and our own Rust harness is the way we verify we understood the behavior.
 
-**Recursive hook:** *"I used OpenCode to build its own kind of harness."* The eventual goal is for OpenCode (with a real model) to write the Rust harness; the mock and test suite stay off-limits to that building agent so it cannot pass by weakening the referee. The project finishes with the Rust harness making a small, tested change to its own code ("self-hosting").
+**Recursive hook:** *"I used OpenCode to build its own kind of harness."* The eventual goal is for OpenCode (with a real model) to write the Rust harness; the mock and test suite stay off-limits to that building agent so it cannot pass by weakening the referee. The project finishes with the Rust harness making a small, tested change to its own code ("self-hosting"). Note: the current `mini-harness` was authored by the project's coding agent (with Claude's review), so for a strict provenance claim we will start a fresh OpenCode-authored harness with the mock/tests held back as the referee.
 
 ## Repository layout
 

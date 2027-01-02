@@ -28,6 +28,7 @@ OPPA_MILESTONE_SENTINEL
 
 foreach ($s in $Scenarios) {
     $runId = "rs_$s"
+    Remove-Item (Join-Path $repoRoot "traces\$runId.jsonl") -ErrorAction SilentlyContinue
     Remove-Item (Join-Path $Root 'marker.txt') -ErrorAction SilentlyContinue
     & $Bin --base-url $BaseUrl --scenario $s --run-id $runId --root $Root
     $lines = if (Test-Path (Join-Path $Root 'marker.txt')) { (Get-Content (Join-Path $Root 'marker.txt')).Count } else { 0 }
